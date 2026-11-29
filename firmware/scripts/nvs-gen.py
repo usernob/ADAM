@@ -82,6 +82,21 @@ def generate_nvs(source, target, env):
     subprocess.run(command, check=True)
 
 
+def get_upload_port():
+    port = env.subst("$UPLOAD_PORT")
+    if not port and hasattr(env, "AutodetectUploadPort"):
+        # Target kustom tidak menjalankan AutodetectUploadPort bawaan PlatformIO,
+        # jadi $UPLOAD_PORT bisa kosong meski board terhubung.
+        env.AutodetectUploadPort()
+        port = env.subst("$UPLOAD_PORT")
+    if not port:
+        raise RuntimeError(
+            "No serial port detected. Reconnect the board or pass "
+            "--upload-port <PORT> to 'pio run -t upload_nvs_bin'."
+        )
+    return port
+
+
 def upload_nvs(source, target, env):
     offset, _ = get_nvs_partition()
 
@@ -95,7 +110,7 @@ def upload_nvs(source, target, env):
         "--chip",
         env.BoardConfig().get("build.mcu", "esp32"),
         "--port",
-        env.subst("$UPLOAD_PORT"),
+        get_upload_port(),
         "--baud",
         env.subst("$UPLOAD_SPEED"),
         "write_flash",
