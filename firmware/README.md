@@ -166,7 +166,7 @@ Semua environment mewarisi pengaturan dari bagian `[env]` di `platformio.ini`. F
 | `debug` | debug | `ADAM_GRAPH_FALLBACK_DUMMY`, `ADAM_SENSOR_MOCK` | Semua sensor disimulasikan dan graf memakai dummy jika fetch gagal. Tetap memakai WiFi dan MQTT asli. |
 | `debug-graph-dummy` | debug | `ADAM_GRAPH_FALLBACK_DUMMY` | Hardware asli, tetapi graf dummy dipakai jika WiFi/fetch gagal. |
 | `debug-sensor-mock` | debug | `ADAM_SENSOR_MOCK` | Sensor disimulasikan; graf tetap diunduh dari gateway. Cocok untuk menguji navigasi tanpa hardware sensor. |
-| `motor-demo` | debug | `ADAM_MOTOR_DEMO` | Hanya menguji motor L298N (maju, mundur, belok). Tanpa WiFi, MQTT, sensor, dan navigasi. |
+| `motor-demo` | debug | `ADAM_MOTOR_DEMO` | Console motor L298N interaktif lewat serial. Motor diam sampai ada perintah; belok memakai `motor_turn_to_heading()` dan kalibrasi `motor.c`. Tanpa WiFi, MQTT, sensor, dan navigasi. |
 
 Contoh build dan upload:
 
@@ -175,6 +175,44 @@ pio run -e debug -t upload
 pio run -e debug-sensor-mock -t upload
 pio run -e debug-graph-dummy -t upload
 pio run -e motor-demo -t upload
+```
+
+### Demo motor interaktif (`motor-demo`)
+
+Build dan upload environment `motor-demo`, lalu buka monitor serial:
+
+```bash
+pio run -e motor-demo -t upload
+pio device monitor -e motor-demo
+```
+
+Saat boot, motor **tidak bergerak**. Ketik perintah di monitor lalu tekan Enter; balasan dan prompt `adam>` muncul di monitor yang sama.
+
+| Perintah | Fungsi |
+| :--- | :--- |
+| `help` | Daftar perintah. |
+| `maju <ms> [duty]` / `mundur <ms> [duty]` | Jalan selama `<ms>` lalu berhenti otomatis; duty default 160. Contoh: `maju 100 180`. |
+| `kiri` / `kanan` / `balik` | Perintah belok utama: kiri 90°, kanan 90°, balik 180°. Memakai `motor_turn_to_heading()` dan kalibrasi `motor.c`. |
+| `stop` | Hentikan motor dan batalkan auto-stop. |
+| `status` / `heading` | Lihat keadaan motor dan arah hadap (`DIR_NORTH`, dll). |
+| `speed <duty>` | Ubah duty default untuk `maju`/`mundur`. |
+| `cal` | Tampilkan kalibrasi aktif. |
+| `cal <field> <nilai>` | Ubah kalibrasi saat runtime: `s90`, `su` (duty belok 90°/180°), `t90`, `tu` (durasi ms), `pre`, `post` (jeda sebelum/sesudah belok, ms). |
+| `cal reset` | Kembalikan kalibrasi ke nilai default di `motor.c`. |
+
+Nilai yang diubah dengan `cal` hanya berlaku sampai board di-reset. `kiri`/`kanan` memakai `s90` + `t90`, sedangkan `balik` memakai `su` + `tu`. Jika `t90` sudah diubah (misalnya menjadi 2000 ms), sesuaikan juga `tu` — nilai default `tu` masih 850 ms dan biasanya terlalu pendek untuk putar balik.
+
+Setelah mendapat nilai yang pas, hardcode kembali konstanta `TURN_SPEED_90`, `TURN_SPEED_UTURN`, `TURN_TIME_90_MS`, `TURN_TIME_UTURN_MS`, `TURN_PRE_SETTLE_MS`, dan `TURN_POST_SETTLE_MS` di `firmware/src/motor.c`.
+
+Contoh sesi:
+
+```text
+adam> maju 2000 255
+adam> kanan
+adam> cal tu 4000
+adam> balik
+adam> cal
+adam> cal reset
 ```
 
 Catatan perilaku mock:

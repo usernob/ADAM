@@ -31,6 +31,17 @@ static volatile dir_t s_heading = DIR_NORTH;
 #define TURN_PRE_SETTLE_MS 150
 #define TURN_POST_SETTLE_MS 150
 
+// Kalibrasi aktif: defaultnya mengikuti konstanta di atas, tetapi bisa diubah
+// saat runtime lewat motor_set_calibration() tanpa mengubah source.
+static motor_calibration_t s_cal = {
+    .turn_speed_90 = TURN_SPEED_90,
+    .turn_speed_uturn = TURN_SPEED_UTURN,
+    .turn_time_90_ms = TURN_TIME_90_MS,
+    .turn_time_uturn_ms = TURN_TIME_UTURN_MS,
+    .turn_pre_settle_ms = TURN_PRE_SETTLE_MS,
+    .turn_post_settle_ms = TURN_POST_SETTLE_MS,
+};
+
 // Kanal LEDC motor (satu timer bersama, 1 kHz, 8-bit).
 #define MOTOR_LEDC_TIMER LEDC_TIMER_0
 #define MOTOR_LEDC_CH_LEFT LEDC_CHANNEL_0
@@ -61,7 +72,7 @@ esp_err_t motor_init(void) {
     const gpio_config_t dir_cfg = {
         .pin_bit_mask =
             (1ULL << MOTOR_PIN_IN1) | (1ULL << MOTOR_PIN_IN2) | (1ULL << MOTOR_PIN_IN3) | (1ULL << MOTOR_PIN_IN4),
-        .mode = GPIO_MODE_OUTPUT,
+        .mode = GPIO_MODE_INPUT_OUTPUT, // input ikut aktif agar gpio_get_level() bisa dipakai untuk diagnostik
         .pull_up_en = GPIO_PULLUP_DISABLE,
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_DISABLE,
@@ -144,6 +155,39 @@ dir_t motor_get_heading(void) {
     return s_heading;
 }
 
+void motor_get_calibration(motor_calibration_t* out) {
+    if (out != NULL) {
+        *out = s_cal;
+    }
+}
+
+esp_err_t motor_set_calibration(const motor_calibration_t* cal) {
+    if (cal == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (cal->turn_speed_90 < 0 || cal->turn_speed_90 > MOTOR_SPEED_MAX ||
+        cal->turn_speed_uturn < 0 || cal->turn_speed_uturn > MOTOR_SPEED_MAX ||
+        cal->turn_time_90_ms < 0 || cal->turn_time_uturn_ms < 0 ||
+        cal->turn_pre_settle_ms < 0 || cal->turn_post_settle_ms < 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    s_cal = *cal;
+    return ESP_OK;
+}
+
+void motor_reset_calibration(void) {
+    const motor_calibration_t defaults = {
+        .turn_speed_90 = TURN_SPEED_90,
+        .turn_speed_uturn = TURN_SPEED_UTURN,
+        .turn_time_90_ms = TURN_TIME_90_MS,
+        .turn_time_uturn_ms = TURN_TIME_UTURN_MS,
+        .turn_pre_settle_ms = TURN_PRE_SETTLE_MS,
+        .turn_post_settle_ms = TURN_POST_SETTLE_MS,
+    };
+    s_cal = defaults;
+}
+
 void motor_turn_to_heading(dir_t target_dir) {
     dir_t target = (dir_t)(target_dir & 0x03);
 
@@ -154,23 +198,23 @@ void motor_turn_to_heading(dir_t target_dir) {
     }
 
     motor_halt();
-    vTaskDelay(pdMS_TO_TICKS(TURN_PRE_SETTLE_MS));
+    vTaskDelay(pdMS_TO_TICKS(s_cal.turn_pre_settle_ms));
 
     if (delta == 1) {
         // Belok kanan 90 derajat (arah baru = (arah saat ini + 1) mod 4)
-        motor_set_speed(TURN_SPEED_90, -TURN_SPEED_90);
-        vTaskDelay(pdMS_TO_TICKS(TURN_TIME_90_MS));
+        motor_set_speed(s_cal.turn_speed_90, -s_cal.turn_speed_90);
+        vTaskDelay(pdMS_TO_TICKS(s_cal.turn_time_90_ms));
     } else if (delta == 2) {
         // Balik arah 180 derajat (putar balik)
-        motor_set_speed(TURN_SPEED_UTURN, -TURN_SPEED_UTURN);
-        vTaskDelay(pdMS_TO_TICKS(TURN_TIME_UTURN_MS));
+        motor_set_speed(s_cal.turn_speed_uturn, -s_cal.turn_speed_uturn);
+        vTaskDelay(pdMS_TO_TICKS(s_cal.turn_time_uturn_ms));
     } else {
         // Belok kiri 90 derajat (selisih 3)
-        motor_set_speed(-TURN_SPEED_90, TURN_SPEED_90);
-        vTaskDelay(pdMS_TO_TICKS(TURN_TIME_90_MS));
+        motor_set_speed(-s_cal.turn_speed_90, s_cal.turn_speed_90);
+        vTaskDelay(pdMS_TO_TICKS(s_cal.turn_time_90_ms));
     }
 
     motor_halt();
-    vTaskDelay(pdMS_TO_TICKS(TURN_POST_SETTLE_MS));
+    vTaskDelay(pdMS_TO_TICKS(s_cal.turn_post_settle_ms));
     s_heading = target;
 }
