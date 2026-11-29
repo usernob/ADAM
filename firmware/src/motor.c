@@ -26,8 +26,8 @@ static volatile dir_t s_heading = DIR_NORTH;
 // derajat, serta waktu stabilisasi sebelum dan sesudah manuver.
 #define TURN_SPEED_90 180
 #define TURN_SPEED_UTURN 185
-#define TURN_TIME_90_MS 420
-#define TURN_TIME_UTURN_MS 850
+#define TURN_TIME_90_MS 800
+#define TURN_TIME_UTURN_MS 1600
 #define TURN_PRE_SETTLE_MS 150
 #define TURN_POST_SETTLE_MS 150
 
