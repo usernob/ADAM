@@ -167,6 +167,7 @@ Semua environment mewarisi pengaturan dari bagian `[env]` di `platformio.ini`. F
 | `debug-graph-dummy` | debug | `ADAM_GRAPH_FALLBACK_DUMMY` | Hardware asli, tetapi graf dummy dipakai jika WiFi/fetch gagal. |
 | `debug-sensor-mock` | debug | `ADAM_SENSOR_MOCK` | Sensor disimulasikan; graf tetap diunduh dari gateway. Cocok untuk menguji navigasi tanpa hardware sensor. |
 | `motor-demo` | debug | `ADAM_MOTOR_DEMO` | Console motor L298N interaktif lewat serial. Motor diam sampai ada perintah; belok memakai `motor_turn_to_heading()` dan kalibrasi `motor.c`. Tanpa WiFi, MQTT, sensor, dan navigasi. |
+| `sensor-demo` | debug | `ADAM_SENSOR_DEMO` | Mencetak nilai seluruh sensor ke serial tiap 500 ms. Tanpa WiFi, MQTT, motor, dan navigasi. |
 
 Contoh build dan upload:
 
@@ -175,6 +176,7 @@ pio run -e debug -t upload
 pio run -e debug-sensor-mock -t upload
 pio run -e debug-graph-dummy -t upload
 pio run -e motor-demo -t upload
+pio run -e sensor-demo -t upload
 ```
 
 ### Demo motor interaktif (`motor-demo`)
@@ -214,6 +216,23 @@ adam> balik
 adam> cal
 adam> cal reset
 ```
+
+### Demo sensor (`sensor-demo`)
+
+Build, upload, lalu buka monitor serial:
+
+```bash
+pio run -e sensor-demo -t upload
+pio device monitor -e sensor-demo
+```
+
+Firmware langsung mencetak pembacaan sensor tiap 500 ms tanpa perlu mengetik perintah:
+
+```text
+I (...) sensor_demo: Line[K,T,R]=010 | Marker=TIDAK | US=27.4 cm | Trash=8% | Hand=TIDAK | Battery=100%
+```
+
+Yang ditampilkan: tiga kanal sensor garis (`1` = garis terdeteksi), penanda warna node, jarak HC-SR04, kapasitas sampah, sensor IR tangan, dan level baterai. Tidak ada prompt console; tekan `Ctrl+C` pada monitor untuk keluar.
 
 Catatan perilaku mock:
 

@@ -18,7 +18,25 @@
 
 static const char* TAG = "main";
 
-#ifndef ADAM_MOTOR_DEMO
+#if defined(ADAM_MOTOR_DEMO)
+// Mode demo motor: console interaktif lewat serial, tanpa WiFi/MQTT/sensor/
+// navigasi. Logika demo ada di motor_demo.c supaya main.c tetap ringkas.
+#    include "motor_demo.h"
+
+void app_main(void) {
+    motor_demo_run();
+}
+
+#elif defined(ADAM_SENSOR_DEMO)
+// Mode demo sensor: mencetak pembacaan sensor ke serial, tanpa WiFi/MQTT/
+// motor/navigasi. Logika demo ada di sensor_demo.c.
+#    include "sensor_demo.h"
+
+void app_main(void) {
+    sensor_demo_run();
+}
+
+#else
 // Mode normal: aplikasi penuh (MQTT, Dijkstra, sensor, dwell)
 
 // Titik masuk aplikasi normal
@@ -59,14 +77,5 @@ void app_main(void) {
     ESP_ERROR_CHECK(executor_init());
 
     ESP_ERROR_CHECK(mqtt_app_start());
-}
-
-#else
-// Mode demo motor: console interaktif lewat serial, tanpa WiFi/MQTT/sensor/
-// navigasi. Logika demo ada di motor_demo.c supaya main.c tetap ringkas.
-#    include "motor_demo.h"
-
-void app_main(void) {
-    motor_demo_run();
 }
 #endif
