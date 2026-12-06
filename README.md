@@ -51,6 +51,6 @@ Dalam topologi contoh, gateway dan broker MQTT berjalan pada satu host terpusat.
 | [docs/05-web.md](docs/05-web.md) | Halaman web, queue & deduplikasi, admin auth, stream real-time via SSE |
 | [docs/06-protocol.md](docs/06-protocol.md) | HTTP API, riwayat graf, queue, versi graf gate, wire format MQTT (`req_id`, ack/error, current/next) |
 | [docs/07-firmware.md](docs/07-firmware.md) | Task FreeRTOS, mailbox 1 slot, graf boot-only, ack/error, recovery |
-| [docs/08-pins.md](docs/08-pins.md) | Pemetaan pin: motor L298N, sensor garis/warna/IR tangan/ultrasonik, servo, ADC battery |
+| [docs/08-wiring.md](docs/08-wiring.md) | Wiring dan pemetaan pin: power baterai, L298N, motor, sensor, servo, battery ADC, diagram, serta verifikasi ngspice |
 | [docs/09-roadmap.md](docs/09-roadmap.md) | Pengembangan Phase 2 |
 | [docs/10-deployment.md](docs/10-deployment.md) | Topologi contoh, deployment graf, admin CLI, backup, dan opsi MQTT |

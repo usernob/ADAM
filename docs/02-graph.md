@@ -77,7 +77,7 @@ Graf adalah **artefak deployment**, bukan state yang diubah saat robot bekerja:
 Node adalah titik pada path, **bukan hanya persimpangan**. Untuk mengenali titik node saat Robot bergerak:
 
 * Setiap titik Node diberi **marka penanda warna khusus** (*Color Marker*) pada lintasan garis hitam.
-* Robot menggunakan **Sensor Warna TCS3200** yang dipasang di atas garis, bersamaan dengan array sensor *line-follower* BFD-1000. Firmware memakai **3 channel aktif** (kiri, tengah, kanan); pemetaan GPIO ada di [docs/08-pins.md](08-pins.md).
+* Robot menggunakan **Sensor Warna TCS3200** yang dipasang di atas garis, bersamaan dengan array sensor *line-follower* BFD-1000. Firmware memakai **3 channel aktif** (kiri, tengah, kanan); pemetaan GPIO ada di [docs/08-wiring.md](08-wiring.md).
 * **Detektor utama adalah color marker**, bukan pola `0b111`. Marker dibaca berkala (`NODE_MARKER_SAMPLE_MS`, default 100 ms) dan di-*debounce* selama `NODE_MARKER_RUNS` (default 2) pembacaan berturut-turut. Node tanpa cabang samping - di tengah lintasan lurus (derajat 2) atau di ujung garis (derajat 1) - hanya dapat dideteksi melalui marker.
 * Pola sensor garis mengikuti topologi node dan **bukan** syarat deteksi:
 

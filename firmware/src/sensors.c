@@ -80,7 +80,7 @@ static uint32_t tcs_measure_pulse_low_us(void) {
 }
 
 esp_err_t sensors_init(void) {
-    // Kanal garis BFD-1000 (kiri=39, tengah=34, kanan=35) + IR tangan, echo HC-SR04, dan output TCS3200 sebagai input.
+    // Kanal garis BFD-1000 (kiri=35, tengah=34, kanan=39) + IR tangan, echo HC-SR04, dan output TCS3200 sebagai input.
     const gpio_config_t input_cfg = {
         .pin_bit_mask = (1ULL << SENSORS_PIN_LF_LEFT) | (1ULL << SENSORS_PIN_LF_MIDDLE) |
                         (1ULL << SENSORS_PIN_LF_RIGHT) | (1ULL << SENSORS_PIN_HAND_IR) | (1ULL << SENSORS_PIN_US_ECHO) |
@@ -126,7 +126,7 @@ esp_err_t sensors_init(void) {
 }
 
 void sensors_read_line(int line[SENSORS_LINE_COUNT]) {
-    // Urutan: line[0]=kiri (GPIO39/S_LEFT), line[1]=tengah (GPIO34/S_MIDDLE), line[2]=kanan (GPIO35/S_RIGHT).
+    // Urutan: line[0]=kiri (GPIO35/S_LEFT), line[1]=tengah (GPIO34/S_MIDDLE), line[2]=kanan (GPIO39/S_RIGHT).
     static const gpio_num_t pins[SENSORS_LINE_COUNT] = {
         (gpio_num_t)SENSORS_PIN_LF_LEFT,
         (gpio_num_t)SENSORS_PIN_LF_MIDDLE,

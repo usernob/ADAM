@@ -1,0 +1,11 @@
+# KiCad local-only artifacts
+.history/
+_restore_backup_*/
+*.lck
+*.prl
+*.kicad_prl
+*kicad_prl
+**/*.bak
+*.net
+*-erc*.txt
+build/

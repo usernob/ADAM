@@ -6,9 +6,9 @@
 #include <stdint.h>
 
 // Sensor garis IR BFD-1000; hanya 3 kanal tengah yang digunakan.
-#define SENSORS_PIN_LF_LEFT 39
+#define SENSORS_PIN_LF_LEFT 35
 #define SENSORS_PIN_LF_MIDDLE 34
-#define SENSORS_PIN_LF_RIGHT 35
+#define SENSORS_PIN_LF_RIGHT 39
 #define SENSORS_LINE_COUNT 3
 
 // Output digital garis BFD-1000 bersifat active-low: LOW saat sensor melihat

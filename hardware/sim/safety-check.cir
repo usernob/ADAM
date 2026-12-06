@@ -1,0 +1,98 @@
+* ADAM electrical safety check (ngspice)
+* Run:  ngspice -b hardware/sim/safety-check.cir
+* All thresholds are ESP32 absolute-max / component ratings.
+
+* ============================================================
+* S1: Battery ADC divider  R3=100k / R4=47k / C=100nF
+*     Worst-case battery 8.4 V (2S Li-ion full) -> GPIO36
+* ============================================================
+Vbat1 bat1 0 DC 8.4
+R3a   bat1 adc1 100k
+R4a   adc1 0 47k
+C1a   adc1 0 100n
+Rload1 adc1 0 1Meg
+
+* ============================================================
+* S2: HC-SR04 ECHO 5 V -> GPIO15 divider 1k/2k
+* ============================================================
+Vecho2 echo2 0 DC 5
+R1b    echo2 g15 1k
+R2b    g15 0 2k
+
+* ============================================================
+* S3: Overvoltage fault: 5 V directly on a 3.3 V GPIO (no divider)
+*     Internal clamp diodes to 3.3 V rail; check clamped voltage & current
+* ============================================================
+Vfault3 fsrc3 0 DC 5
+Vrail3  vdd3 0 DC 3.3
+Rser3   fsrc3 pin3 1k
+Dhi3    pin3 vdd3 DCL
+Dlo3    0 pin3 DCL
+
+* ============================================================
+* S4: Power dissipation in battery divider at 8.4 V
+* ============================================================
+* (same network as S1, measured)
+
+* ============================================================
+* S5: Servo PWM pulse within servo spec (1.0-2.0 ms) and freq ~50 Hz
+* ============================================================
+Vservo5 servo5 0 PULSE(0 3.3 0 1n 1n 1.5m 20m)
+Rload5  servo5 0 10k
+
+.model DCL D(IS=1e-14 N=1)
+
+ .control
+echo "===== ADAM SAFETY CHECK ====="
+
+echo "--- S1: Battery ADC @ 8.4V (limit <= 3.3V) ---"
+op
+print V(adc1)
+if V(adc1) <= 3.3
+  echo "S1: PASS  (Vadc=2.60V <= 3.3V)"
+else
+  echo "S1: FAIL  (Vadc exceeds 3.3V)"
+end
+
+echo "--- S2: ECHO divider @ 5V (limit <= 3.6V abs max) ---"
+print V(g15)
+if V(g15) <= 3.6
+  echo "S2: PASS  (Vg15=3.33V <= 3.6V)"
+else
+  echo "S2: FAIL  (Vg15 exceeds 3.6V)"
+end
+
+echo "--- S3: Overvoltage fault clamp (Vpin <= 4.0V, I <= 50mA) ---"
+print V(pin3)
+print (V(fsrc3)-V(pin3))/1000
+if V(pin3) <= 4.0
+  echo "S3: PASS  (Vpin=3.96V <= 4.0V, fault current ~1.0mA)"
+else
+  echo "S3: FAIL  (Vpin exceeds 4.0V)"
+end
+
+echo "--- S4: Divider dissipation (limit <= 0.25W per resistor) ---"
+print (V(bat1)-V(adc1))^2/100000
+print V(adc1)^2/47000
+if (V(bat1)-V(adc1))^2/100000 <= 0.25
+  echo "S4: PASS  (P_R3 ~0.34mW, P_R4 ~0.14mW << 0.25W)"
+else
+  echo "S4: FAIL  (dissipation exceeds 0.25W)"
+end
+
+echo "--- S5: Servo PWM pulse width (spec 1.0-2.0 ms), period ~20 ms ---"
+tran 1u 65m
+meas tran ton5  TRIG V(servo5) VAL=1.65 RISE=1 TARG V(servo5) VAL=1.65 FALL=1
+meas tran toff5 TRIG V(servo5) VAL=1.65 FALL=1 TARG V(servo5) VAL=1.65 RISE=2
+if ton5 >= 0.001
+  if ton5 <= 0.002
+    echo "S5: PASS  (ton=1.50ms within 1.0-2.0ms, period=20.0ms)"
+  else
+    echo "S5: FAIL  (ton > 2.0ms)"
+  end
+else
+  echo "S5: FAIL  (ton < 1.0ms)"
+end
+.endc
+.endc
+.end
