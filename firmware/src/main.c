@@ -18,22 +18,14 @@
 
 static const char* TAG = "main";
 
-#if defined(ADAM_MOTOR_DEMO)
-// Mode demo motor: console interaktif lewat serial, tanpa WiFi/MQTT/sensor/
-// navigasi. Logika demo ada di motor_demo.c supaya main.c tetap ringkas.
-#    include "motor_demo.h"
+#ifdef ADAM_CONTROL_DEMO
+// Mode demo kontrol: console interaktif lewat serial untuk motor, servo tutup,
+// dan pembacaan sensor, tanpa WiFi/MQTT/navigasi. Logika demo ada di
+// control_demo.c supaya main.c tetap ringkas.
+#    include "control_demo.h"
 
 void app_main(void) {
-    motor_demo_run();
-}
-
-#elif defined(ADAM_SENSOR_DEMO)
-// Mode demo sensor: mencetak pembacaan sensor ke serial, tanpa WiFi/MQTT/
-// motor/navigasi. Logika demo ada di sensor_demo.c.
-#    include "sensor_demo.h"
-
-void app_main(void) {
-    sensor_demo_run();
+    control_demo_run();
 }
 
 #else

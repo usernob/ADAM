@@ -26,10 +26,13 @@ static volatile dir_t s_heading = DIR_NORTH;
 // derajat, serta waktu stabilisasi sebelum dan sesudah manuver.
 #define TURN_SPEED_90 180
 #define TURN_SPEED_UTURN 185
-#define TURN_TIME_90_MS 800
-#define TURN_TIME_UTURN_MS 1600
+#define TURN_TIME_90_MS 1100
+#define TURN_TIME_UTURN_MS 1900
 #define TURN_PRE_SETTLE_MS 150
 #define TURN_POST_SETTLE_MS 150
+// Jeda tetap mengikuti garis setelah node terdeteksi, sebelum robot berhenti
+// dan berbelok. 0 = langsung berhenti seperti sebelumnya.
+#define NODE_APPROACH_MS 500
 
 // Kalibrasi aktif: defaultnya mengikuti konstanta di atas, tetapi bisa diubah
 // saat runtime lewat motor_set_calibration() tanpa mengubah source.
@@ -40,6 +43,7 @@ static motor_calibration_t s_cal = {
     .turn_time_uturn_ms = TURN_TIME_UTURN_MS,
     .turn_pre_settle_ms = TURN_PRE_SETTLE_MS,
     .turn_post_settle_ms = TURN_POST_SETTLE_MS,
+    .node_approach_ms = NODE_APPROACH_MS,
 };
 
 // Kanal LEDC motor (satu timer bersama, 1 kHz, 8-bit).
@@ -168,7 +172,7 @@ esp_err_t motor_set_calibration(const motor_calibration_t* cal) {
     if (cal->turn_speed_90 < 0 || cal->turn_speed_90 > MOTOR_SPEED_MAX ||
         cal->turn_speed_uturn < 0 || cal->turn_speed_uturn > MOTOR_SPEED_MAX ||
         cal->turn_time_90_ms < 0 || cal->turn_time_uturn_ms < 0 ||
-        cal->turn_pre_settle_ms < 0 || cal->turn_post_settle_ms < 0) {
+        cal->turn_pre_settle_ms < 0 || cal->turn_post_settle_ms < 0 || cal->node_approach_ms < 0) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -184,6 +188,7 @@ void motor_reset_calibration(void) {
         .turn_time_uturn_ms = TURN_TIME_UTURN_MS,
         .turn_pre_settle_ms = TURN_PRE_SETTLE_MS,
         .turn_post_settle_ms = TURN_POST_SETTLE_MS,
+        .node_approach_ms = NODE_APPROACH_MS,
     };
     s_cal = defaults;
 }

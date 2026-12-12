@@ -29,6 +29,7 @@ typedef struct {
     int turn_time_uturn_ms;  // durasi putar balik 180 derajat.
     int turn_pre_settle_ms;  // jeda sebelum manuver.
     int turn_post_settle_ms; // jeda sesudah manuver.
+    int node_approach_ms;    // tetap ikuti garis setelah node terdeteksi, sebelum berhenti (0 = langsung).
 } motor_calibration_t;
 
 // Menyalin kalibrasi yang sedang aktif ke `out`.

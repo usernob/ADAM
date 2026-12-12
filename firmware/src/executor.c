@@ -3,19 +3,21 @@
 #include "dwell.h"
 #include "esp_err.h"
 #include "esp_log.h"
-#include "esp_timer.h"
 #include "freertos/idf_additions.h"
 #include "freertos/projdefs.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "graph.h"
 #include "graph_fetch.h"
+#include "line_follow.h"
 #include "motor.h"
 #include "mqtt.h"
+#include "node_detector.h"
 #include "path_resolver.h"
 #include "portmacro.h"
 #include "protocol.h"
 #include "sensors.h"
+#include "time_util.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -50,61 +52,29 @@ static int s_last_published_status = -1;
 static void publish_state(size_t current, int next, adam_status_t status);
 static void publish_error(uint16_t req_id, adam_error_t reason);
 
-// Konstanta PID line follower (kecepatan dasar 160, Kp 45, Kd 18)
-#define PID_BASE_SPEED 160
-#define PID_KP 45.0f
-#define PID_KD 18.0f
-#define PID_LOOP_MS 10 // Loop kontrol 100 Hz.
-
-// Deteksi node: penanda warna TCS3200 adalah detektor utama.
-// Satu pengukuran memblokir loop kontrol selama beberapa milidetik, sehingga diambil
-// secara berkala dan didebounce. Node pada lintasan lurus atau ujung garis tidak memiliki
-// cabang samping, sehingga pola garis saja tidak dapat menemukannya.
-#define NODE_MARKER_SAMPLE_MS 100
-#define NODE_MARKER_RUNS 2
-// Fallback saat sensor warna tidak tersedia: pola cabang (tengah ditambah
-// setidaknya satu sisi) yang bertahan selama beberapa loop kontrol (masing-masing 10 ms).
-#define NODE_BRANCH_RUNS 3
-#define LINE_PATTERN_CENTER 0b010
-#define LINE_PATTERN_SIDES 0b101
 // Error navigasi: garis hilang saat MOVING dan batas waktu langkah habis.
 // bobot edge adalah jarak relatif / estimasi waktu tempuh (1..63), sehingga satu
 // batas waktu tetap tidak cocok untuk semua edge: edge berbobot 47 membutuhkan waktu
 // jauh lebih lama daripada edge berbobot 1. Anggaran = dasar (manuver belok + margin) + bobot.
-#define LINE_LOST_MS 500
 #define STEP_TIMEOUT_BASE_MS 10000
 #define STEP_TIMEOUT_PER_WEIGHT_MS 1000
 
 static nav_path_t s_nav_path;
 static size_t s_step_index = 0;
 
-static float s_last_line_error = 0.0f;
-
-// Penghitung deteksi node: sampel penanda warna berurutan, dan
-// pola cabang berurutan untuk lintasan fallback.
-static int s_marker_streak = 0;
-static int s_branch_streak = 0;
-static int64_t s_next_marker_sample_ms = 0;
-
-static inline int64_t now_ms(void) {
-    return esp_timer_get_time() / 1000;
-}
+// State line follower (PID + pelacak garis hilang) dan detektor node.
+static line_follower_t s_line_follower;
+static node_detector_t s_node_detector;
 
 static int64_t s_step_deadline = 0;
 static int64_t s_step_started_ms = 0;
 static int32_t s_step_budget_ms = 0;
-static int64_t s_line_lost_since_ms = -1;
 // Bernilai true hanya saat robot benar-benar mengikuti garis. Tetap false
 // selama belok di tempat pada node, agar mock sensor tidak menghabiskan
 // bagian awal edge baru yang bukan node saat robot masih berputar. Tanpa ini,
 // edge pendek (bobot 1-2) mencapai jendela nodenya saat berputar, penanda mock
 // sudah aktif saat executor lanjut, dan latch anti-kedatangan-palsu tidak pernah terlepas.
 static volatile bool s_line_active = false;
-// Latch anti-kedatangan-palsu: setelah kedatangan, penanda (atau pola cabang
-// pada lintasan fallback) harus keluar dari pandangan sensor sebelum node berikutnya
-// boleh terdeteksi. Dimulai true: saat boot/reset robot berada di penanda Home,
-// sehingga penanda itu harus hilang sebelum node pertama perjalanan dilaporkan.
-static bool s_wait_marker_clear = true;
 
 // Nama log serial saja; tidak pernah dikirim melalui protokol.
 static const char* err_name(adam_error_t err) {
@@ -310,10 +280,8 @@ static void perform_reset(void) {
     mqtt_flush_jobs();
     s_nav_path.len = 0;
     s_step_index = 0;
-    s_marker_streak = 0;
-    s_branch_streak = 0;
-    s_wait_marker_clear = true;
-    s_last_line_error = 0.0f;
+    node_detector_reset(&s_node_detector);
+    line_follower_reset(&s_line_follower);
 
     path_resolver_set_current(0);
     motor_turn_to_heading(DIR_NORTH);
@@ -346,6 +314,7 @@ static void perform_reset(void) {
 // @return false jika edge tidak valid pada graf yang terpasang.
 static bool move_begin_step(void) {
     s_line_active = false;
+    node_detector_cancel_approach(&s_node_detector);
 
     size_t from = s_nav_path.path[s_step_index - 1];
     size_t to = s_nav_path.path[s_step_index];
@@ -370,8 +339,7 @@ static bool move_begin_step(void) {
     s_step_budget_ms = STEP_TIMEOUT_BASE_MS + ((int32_t)EDGE_WEIGHT(edge) * STEP_TIMEOUT_PER_WEIGHT_MS);
     s_step_started_ms = now_ms();
     s_step_deadline = s_step_started_ms + s_step_budget_ms;
-    s_line_lost_since_ms = -1;
-    s_last_line_error = 0.0f;
+    line_follower_reset(&s_line_follower);
 
     ESP_LOGI(TAG, "Step %d/%d: %c -> %c dir %s weight %u (timeout %d ms)", (int)s_step_index, (int)s_nav_path.len - 1,
              (int)(from + 'A'), (int)(to + 'A'), STR_DIR[EDGE_DIR(edge)], (unsigned)EDGE_WEIGHT(edge),
@@ -383,116 +351,53 @@ static bool move_begin_step(void) {
     return true;
 }
 
-// Ringkasan pola garis dari kanal BFD-1000.
-// @return mask 3-bit (bit0 = kiri, bit1 = tengah, bit2 = kanan).
-static inline int line_pattern(const int line[SENSORS_LINE_COUNT]) {
-    int pattern = 0;
-    for (int i = 0; i < SENSORS_LINE_COUNT; i++) {
-        pattern |= (line[i] & 1) << i;
-    }
-    return pattern;
-}
-
-// error garis berbobot dari posisi sensor aktif.
-// @return error -1..1 (posisi sensor -2..+2, dinormalisasi dengan 2).
-static float line_error(const int line[SENSORS_LINE_COUNT]) {
-    static const int weight[SENSORS_LINE_COUNT] = {-2, 0, 2};
-    int sum = 0;
-    int count = 0;
-
-    for (int i = 0; i < SENSORS_LINE_COUNT; i++) {
-        if (line[i]) {
-            sum += weight[i];
-            count++;
-        }
-    }
-    if (count == 0) {
-        return s_last_line_error;
-    }
-    return ((float)sum / (float)count) / 2.0f;
-}
-
 // Satu iterasi MOVING: PID, deteksi node, LINE_LOST, timeout.
 static void moving_tick(void) {
     int line[SENSORS_LINE_COUNT];
     sensors_read_line(line);
     int pattern = line_pattern(line);
 
-    // LINE_LOST: tidak ada sensor yang melihat garis.
-    if (pattern == 0) {
-        if (s_line_lost_since_ms < 0) {
-            s_line_lost_since_ms = now_ms();
-        } else if (now_ms() - s_line_lost_since_ms > LINE_LOST_MS) {
-            ESP_LOGE(TAG, "Line lost (3 sensors blank > %d ms)", LINE_LOST_MS);
-            executor_set_error(s_nav_path.job.req.id, ADAM_ERR_LINE_LOST);
-            return;
-        }
-    } else {
-        s_line_lost_since_ms = -1;
+    motor_calibration_t cal;
+    motor_get_calibration(&cal);
+
+    // LINE_LOST: tidak ada sensor yang melihat garis. Selama jendela approach,
+    // batas diperpanjang dengan node_approach_ms agar approach tidak berubah
+    // menjadi error garis hilang.
+    const int64_t limit_ms = line_lost_limit_ms(s_node_detector.approaching, cal.node_approach_ms);
+    if (line_follower_line_lost(&s_line_follower, pattern != 0, now_ms(), limit_ms)) {
+        ESP_LOGE(TAG, "Line lost (3 sensors blank > %lld ms)", (long long)limit_ms);
+        executor_set_error(s_nav_path.job.req.id, ADAM_ERR_LINE_LOST);
+        return;
     }
 
     // Line follower PID: error garis berbobot -1..1 dengan kemudi diferensial.
-    float error = line_error(line);
+    int left_duty;
+    int right_duty;
+    line_follower_step(&s_line_follower, line, &left_duty, &right_duty);
+    motor_set_speed(left_duty, right_duty);
 
-    float p_term = PID_KP * error;
-    float d_term = PID_KD * (error - s_last_line_error);
-    s_last_line_error = error;
-
-    motor_set_speed(PID_BASE_SPEED - (int)(p_term + d_term), PID_BASE_SPEED + (int)(p_term + d_term));
-
-    // Deteksi kedatangan node: penanda warna TCS3200 adalah detektor utama,
-    // sehingga node pada lintasan lurus atau ujung garis (hanya sensor tengah)
-    // tetap dapat ditemukan. Pengukuran diambil berkala karena satu pembacaan
-    // memblokir loop kontrol selama beberapa milidetik, lalu didebounce selama
-    // NODE_MARKER_RUNS.
-    if (now_ms() >= s_next_marker_sample_ms) {
-        s_next_marker_sample_ms = now_ms() + NODE_MARKER_SAMPLE_MS;
-        if (sensors_is_color_marker_present()) {
-            if (s_marker_streak < NODE_MARKER_RUNS) {
-                s_marker_streak++;
-            }
-        } else {
-            s_marker_streak = 0;
-        }
+    // Deteksi kedatangan node: sampel penanda dijadwalkan agar pembacaan TCS3200
+    // tidak memblokir loop kontrol; debounce, fallback cabang, latch, dan jendela
+    // approach ditangani node_detector.
+    const int64_t now = now_ms();
+    if (node_detector_marker_due(&s_node_detector, now)) {
+        node_detector_marker_sample(&s_node_detector, sensors_is_color_marker_present(), now);
     }
-    bool marker_present = (s_marker_streak >= NODE_MARKER_RUNS);
-
-    // Fallback untuk sensor warna yang mati: cabang (tengah + setidaknya satu edge)
-    // berarti node. node lurus tidak terlihat oleh lintasan ini.
-    bool branch = (pattern & LINE_PATTERN_CENTER) && (pattern & LINE_PATTERN_SIDES);
-    if (branch && !s_wait_marker_clear) {
-        if (s_branch_streak < NODE_BRANCH_RUNS) {
-            s_branch_streak++;
-        }
-    } else {
-        s_branch_streak = 0;
-    }
-
-    // Setelah satu kedatangan, penanda (atau, pada lintasan fallback, cabang) harus
-    // keluar dari sensor sebelum node berikutnya boleh dilaporkan.
-    if (s_wait_marker_clear && !marker_present && !branch) {
-        s_wait_marker_clear = false;
-    }
-
-    bool node_detected = false;
-    bool node_via_marker = false;
-    if (!s_wait_marker_clear) {
-        if (marker_present) {
-            node_detected = true;
-            node_via_marker = true;
-        } else if (s_branch_streak >= NODE_BRANCH_RUNS) {
-            node_detected = true;
-        }
+    const bool was_approaching = s_node_detector.approaching;
+    const bool node_detected = node_detector_update(&s_node_detector, pattern, now, cal.node_approach_ms);
+    if (!was_approaching && s_node_detector.approaching) {
+        ESP_LOGI(TAG, "Node detected: approach %d ms before stopping", cal.node_approach_ms);
     }
 
     if (!node_detected) {
         // Batas waktu langkah habis: node tidak tercapai.
         if (now_ms() > s_step_deadline) {
             ESP_LOGE(TAG,
-                     "Step %d/%d not finished in %lld ms (budget %d ms, pattern=0x%X marker_streak=%d "
+                     "Step %d/%d not finished in %lld ms (budget %d ms, pattern=0x%X marker=%d "
                      "branch_streak=%d wait_marker_clear=%d)",
                      (int)s_step_index, (int)s_nav_path.len - 1, (long long)(now_ms() - s_step_started_ms),
-                     (int)s_step_budget_ms, pattern, s_marker_streak, s_branch_streak, (int)s_wait_marker_clear);
+                     (int)s_step_budget_ms, pattern, (int)s_node_detector.marker_present,
+                     s_node_detector.branch_streak, (int)s_node_detector.wait_clear);
             executor_set_error(s_nav_path.job.req.id, ADAM_ERR_NODE_TIMEOUT);
             return;
         }
@@ -502,12 +407,11 @@ static void moving_tick(void) {
     // Kedatangan node yang valid.
     motor_halt();
     s_line_active = false;
-    ESP_LOGI(TAG, "node detected (marker: %s)", node_via_marker ? "TCS3200 color" : "line branch fallback");
+    ESP_LOGI(TAG, "node detected (marker: %s)",
+             s_node_detector.marker_present ? "TCS3200 color" : "line branch fallback");
 
     size_t to = s_nav_path.path[s_step_index];
-    s_marker_streak = 0;
-    s_branch_streak = 0;
-    s_wait_marker_clear = true;
+    node_detector_reset(&s_node_detector);
     path_resolver_set_current(to);
     s_step_index++;
 
@@ -559,7 +463,7 @@ static void idle_tick(void) {
 
     s_nav_path = nav;
     s_step_index = 1;
-    s_wait_marker_clear = true; // node keberangkatan belum ditinggalkan, sehingga deteksi node ditahan.
+    node_detector_reset(&s_node_detector); // node keberangkatan belum ditinggalkan, sehingga deteksi ditahan.
 
     if (s_nav_path.len == 1) {
         if (s_nav_path.job.internal) {
@@ -582,7 +486,7 @@ static void idle_tick(void) {
 }
 
 static void executor_task(void* pvParameters) {
-    ESP_LOGI(TAG, "Task Executor ON: PID 100 Hz (Kp=%d, Kd=%d), core 1, prio 3", (int)PID_KP, (int)PID_KD);
+    ESP_LOGI(TAG, "Task Executor ON: PID 100 Hz (Kp=%d, Kd=%d), core 1, prio 3", (int)LINE_PID_KP, (int)LINE_PID_KD);
 
     // Tidak ada status sebelum Task Fetch selesai: IDLE hanya jika graf valid tersedia,
     // ERROR jika semua 3 percobaan gagal.
@@ -606,7 +510,7 @@ static void executor_task(void* pvParameters) {
         switch (s_state) {
         case STATE_MOVING:
             moving_tick();
-            vTaskDelay(pdMS_TO_TICKS(PID_LOOP_MS));
+            vTaskDelay(pdMS_TO_TICKS(LINE_PID_LOOP_MS));
             break;
 
         case STATE_IDLE:

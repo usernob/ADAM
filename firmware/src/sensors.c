@@ -26,8 +26,11 @@ static const char* TAG = "sensors";
 // Aturan pembacaan TCS3200: penanda terang menghasilkan pulsa pendek (LOW < 150 us
 // dengan skala 20%) sedangkan garis hitam menghasilkan pulsa panjang.
 #    define TCS_BRIGHT_PULSE_US 150
-// Timeout per pengukuran, sensor membutuhkan paling lama 20 ms per kanal.
-#    define TCS_PULSE_TIMEOUT_US 20000
+// Batas pengukuran per kanal. Penanda hanya dikenali jika pulsa < 150 us, jadi
+// tidak perlu menunggu 20 ms penuh: 2 ms sudah cukup untuk memastikan pulsa
+// bukan penanda, sekaligus memangkas waktu blokir loop PID dari ~60 ms menjadi
+// maksimal ~6 ms per pembacaan tiga kanal.
+#    define TCS_PULSE_TIMEOUT_US 2000
 // Jarak maksimum HC-SR04, juga digunakan sebagai nilai timeout (cm).
 #    define SENSORS_US_TIMEOUT_CM 400.0f
 // Jarak minimum HC-SR04 yang dapat dibaca (cm).

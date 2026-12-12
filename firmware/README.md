@@ -166,8 +166,7 @@ Semua environment mewarisi pengaturan dari bagian `[env]` di `platformio.ini`. F
 | `debug` | debug | `ADAM_GRAPH_FALLBACK_DUMMY`, `ADAM_SENSOR_MOCK` | Semua sensor disimulasikan dan graf memakai dummy jika fetch gagal. Tetap memakai WiFi dan MQTT asli. |
 | `debug-graph-dummy` | debug | `ADAM_GRAPH_FALLBACK_DUMMY` | Hardware asli, tetapi graf dummy dipakai jika WiFi/fetch gagal. |
 | `debug-sensor-mock` | debug | `ADAM_SENSOR_MOCK` | Sensor disimulasikan; graf tetap diunduh dari gateway. Cocok untuk menguji navigasi tanpa hardware sensor. |
-| `motor-demo` | debug | `ADAM_MOTOR_DEMO` | Console motor L298N interaktif lewat serial. Motor diam sampai ada perintah; belok memakai `motor_turn_to_heading()` dan kalibrasi `motor.c`. Tanpa WiFi, MQTT, sensor, dan navigasi. |
-| `sensor-demo` | debug | `ADAM_SENSOR_DEMO` | Mencetak nilai seluruh sensor ke serial tiap 500 ms. Tanpa WiFi, MQTT, motor, dan navigasi. |
+| `control-demo` | debug | `ADAM_CONTROL_DEMO` | Console interaktif lewat serial untuk motor L298N, servo tutup tempat sampah, dan pembacaan sensor. Motor diam dan servo tertutup sampai ada perintah; belok memakai `motor_turn_to_heading()` dan kalibrasi `motor.c`. Bisa mengikuti garis lalu berhenti dan belok kiri di node (`ikut`). Tanpa WiFi, MQTT, dan navigasi. |
 
 Contoh build dan upload:
 
@@ -175,36 +174,42 @@ Contoh build dan upload:
 pio run -e debug -t upload
 pio run -e debug-sensor-mock -t upload
 pio run -e debug-graph-dummy -t upload
-pio run -e motor-demo -t upload
-pio run -e sensor-demo -t upload
+pio run -e control-demo -t upload
 ```
 
-### Demo motor interaktif (`motor-demo`)
+### Demo kontrol interaktif (`control-demo`)
 
-Build dan upload environment `motor-demo`, lalu buka monitor serial:
+Build dan upload environment `control-demo`, lalu buka monitor serial:
 
 ```bash
-pio run -e motor-demo -t upload
-pio device monitor -e motor-demo
+pio run -e control-demo -t upload
+pio device monitor -e control-demo
 ```
 
-Saat boot, motor **tidak bergerak**. Ketik perintah di monitor lalu tekan Enter; balasan dan prompt `adam>` muncul di monitor yang sama.
+Saat boot, motor **tidak bergerak** dan servo **tertutup**. Semua aksi dikirim sebagai perintah lewat console: motor, servo, maupun sensor. Ketik perintah di monitor lalu tekan Enter; balasan dan prompt `adam>` muncul di monitor yang sama.
 
 | Perintah | Fungsi |
 | :--- | :--- |
 | `help` | Daftar perintah. |
 | `maju <ms> [duty]` / `mundur <ms> [duty]` | Jalan selama `<ms>` lalu berhenti otomatis; duty default 160. Contoh: `maju 100 180`. |
 | `kiri` / `kanan` / `balik` | Perintah belok utama: kiri 90°, kanan 90°, balik 180°. Memakai `motor_turn_to_heading()` dan kalibrasi `motor.c`. |
+| `ikut [durasi_ms]` | Ikuti garis dengan PID yang sama seperti executor. Saat node terdeteksi (penanda warna TCS3200 atau cabang), robot menunggu `approach`, berhenti, lalu belok kiri 90°. Jika garis berakhir dan penanda tidak terbaca, ujung garis dianggap node sehingga robot tetap belok kiri (bukan error). Tanpa argumen berjalan sampai node atau `stop`; dengan argumen berhenti otomatis setelah `<durasi_ms>`. |
 | `stop` | Hentikan motor dan batalkan auto-stop. |
 | `status` / `heading` | Lihat keadaan motor dan arah hadap (`DIR_NORTH`, dll). |
 | `speed <duty>` | Ubah duty default untuk `maju`/`mundur`. |
 | `cal` | Tampilkan kalibrasi aktif. |
-| `cal <field> <nilai>` | Ubah kalibrasi saat runtime: `s90`, `su` (duty belok 90°/180°), `t90`, `tu` (durasi ms), `pre`, `post` (jeda sebelum/sesudah belok, ms). |
+| `cal <field> <nilai>` | Ubah kalibrasi saat runtime: `s90`, `su` (duty belok 90°/180°), `t90`, `tu` (durasi ms), `pre`, `post` (jeda sebelum/sesudah belok, ms), `approach` (jeda tetap mengikuti garis setelah node terdeteksi sebelum berhenti, ms). |
 | `cal reset` | Kembalikan kalibrasi ke nilai default di `motor.c`. |
+| `servo` | Tampilkan status servo: sudut aktif, duty PWM yang sedang aktif di hardware, lebar pulsa (µs), dan frekuensi timer LEDC. |
+| `servo open` / `servo close` | Buka (90°) atau tutup (0°) tutup tempat sampah; sudut diambil dari `DWELL_SERVO_OPEN_DEG` dan `DWELL_SERVO_CLOSE_DEG` di `dwell.h`. |
+| `servo test` | Sweep penuh 0° → 180° → 0° (10° tiap 30 ms) lalu kembali tertutup; memblokir console sekitar 1 detik. Untuk memverifikasi servo benar-benar bergerak. |
+| `servo pin` | Ukur pulsa nyata di GPIO23 selama 100 ms (tanpa osiloskop): jumlah pulsa, lebar HIGH (µs), dan frekuensi. Membuktikan sinyal benar-benar keluar dari chip. |
+| `servo <0-180>` | Atur sudut servo langsung (di-clamp ke rentang 0..180). Contoh: `servo 45`. |
+| `sensor` / `sensor read` | Baca seluruh sensor lalu cetak satu baris: tiga kanal sensor garis (`1` = garis terdeteksi), penanda warna node, jarak HC-SR04, kapasitas sampah, sensor IR tangan, dan level baterai. |
 
-Nilai yang diubah dengan `cal` hanya berlaku sampai board di-reset. `kiri`/`kanan` memakai `s90` + `t90`, sedangkan `balik` memakai `su` + `tu`. Jika `t90` sudah diubah (misalnya menjadi 2000 ms), sesuaikan juga `tu` — nilai default `tu` masih 850 ms dan biasanya terlalu pendek untuk putar balik.
+Nilai yang diubah dengan `cal` hanya berlaku sampai board di-reset. `kiri`/`kanan` memakai `s90` + `t90`, sedangkan `balik` memakai `su` + `tu`. Jika `t90` sudah diubah (misalnya menjadi 2000 ms), sesuaikan juga `tu` — nilai default `tu` masih 850 ms dan biasanya terlalu pendek untuk putar balik. `approach` dipakai firmware navigasi (executor) dan mode `ikut` control-demo: robot tetap mengikuti garis selama nilai ini sebelum berhenti di node. Saat jendela approach aktif, batas `LINE_LOST` (500 ms) otomatis ditambah sebesar `approach`, sehingga timeout garis hilang selalu lebih besar daripada durasi approach. Mode `ikut` memakai sensor garis dan penanda warna sungguhan, jadi kedua sensor harus terpasang.
 
-Setelah mendapat nilai yang pas, hardcode kembali konstanta `TURN_SPEED_90`, `TURN_SPEED_UTURN`, `TURN_TIME_90_MS`, `TURN_TIME_UTURN_MS`, `TURN_PRE_SETTLE_MS`, dan `TURN_POST_SETTLE_MS` di `firmware/src/motor.c`.
+Setelah mendapat nilai yang pas, hardcode kembali konstanta `TURN_SPEED_90`, `TURN_SPEED_UTURN`, `TURN_TIME_90_MS`, `TURN_TIME_UTURN_MS`, `TURN_PRE_SETTLE_MS`, `TURN_POST_SETTLE_MS`, dan `NODE_APPROACH_MS` di `firmware/src/motor.c`.
 
 Contoh sesi:
 
@@ -215,26 +220,13 @@ adam> cal tu 4000
 adam> balik
 adam> cal
 adam> cal reset
+adam> sensor
+adam> servo open
+adam> servo 45
+adam> servo close
 ```
 
-### Demo sensor (`sensor-demo`)
-
-Build, upload, lalu buka monitor serial:
-
-```bash
-pio run -e sensor-demo -t upload
-pio device monitor -e sensor-demo
-```
-
-Firmware langsung mencetak pembacaan sensor tiap 500 ms tanpa perlu mengetik perintah:
-
-```text
-I (...) sensor_demo: Line[K,T,R]=010 | Marker=TIDAK | US=27.4 cm | Trash=8% | Hand=TIDAK | Battery=100%
-```
-
-Yang ditampilkan: tiga kanal sensor garis (`1` = garis terdeteksi), penanda warna node, jarak HC-SR04, kapasitas sampah, sensor IR tangan, dan level baterai. Tidak ada prompt console; tekan `Ctrl+C` pada monitor untuk keluar.
-
-Catatan perilaku mock:
+### Catatan perilaku mock
 
 - `ADAM_SENSOR_MOCK` mensimulasikan sensor garis, marker warna, IR tangan, kapasitas sampah, dan baterai. Motor tetap memakai driver asli.
 - `ADAM_GRAPH_FALLBACK_DUMMY` hanya menjadi fallback. Firmware tetap mencoba WiFi dan `GET /graph.bin`; graf dummy digunakan hanya jika WiFi tidak mendapat IP atau fetch gagal setelah 3 percobaan.
